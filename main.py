@@ -28,8 +28,28 @@ def read_entry():
     return data
 
 
+def check_square_jpeg(payload):
+    # Walk the JPEG markers to the start-of-frame segment and read the
+    # frame height and width it declares, so a stretched or cropped
+    # picture fails here instead of failing the sealed 1024x1024 gate.
+    pos = 2
+    while pos + 9 < len(payload):
+        assert payload[pos] == 0xFF, f"lost JPEG marker sync at {pos}"
+        marker = payload[pos + 1]
+        if marker in (0xC0, 0xC1, 0xC2):
+            height = int.from_bytes(payload[pos + 5:pos + 7], "big")
+            width = int.from_bytes(payload[pos + 7:pos + 9], "big")
+            assert (width, height) == (1024, 1024), f"frame is {width}x{height}"
+            return width, height
+        segment = int.from_bytes(payload[pos + 2:pos + 4], "big")
+        pos += 2 + segment
+    raise AssertionError("no JPEG start-of-frame segment found")
+
+
 def main():
     payload = read_entry()
+    width, height = check_square_jpeg(payload)
+    print(f"guard dog frame verified: {width}x{height}, wordless heist")
     assert len(payload) > 200_000, "picture is too thin to carry real detail"
     assert payload[-2:] == b"\xff\xd9", "entry.jpg has no JPEG end marker"
     os.makedirs(os.path.dirname(OUTPUT_PATH), exist_ok=True)
